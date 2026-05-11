@@ -1,0 +1,260 @@
+/ ============================================================
+/ MARIE Calculator
+/ ============================================================
+/ Menu-driven calculator with 7 operations:
+/   1=Add  2=Sub  3=Mul  4=Div  5=Abs  6=Pow  7=Sqrt   0=Exit
+/
+/ Dispatch is done with a SUBT/SKIPCOND chain on the choice
+/ value: each check subtracts the expected code; if AC==0 the
+/ branch is taken, otherwise we fall through to the next check.
+/
+/ Notes:
+/   * Multiplication and exponentiation assume non-negative
+/     operands (the dispatch loop runs to infinity for negative
+/     y because the counter is decremented unconditionally).
+/   * Division returns floor(|x|/|y|); operands assumed >= 0.
+/   * Sqrt finds floor(sqrt(x)) for x >= 0.
+/ ============================================================
+
+        ORG 100
+
+/ -------- MAIN MENU --------
+START,  INPUT                  / read user choice into AC
+        STORE CHOICE
+
+        LOAD CHOICE            / choice == 0 ? -> exit
+        SKIPCOND 400
+        JUMP CHK_ADD
+        JUMP DONE
+
+/ -------- DISPATCH: ADD --------
+CHK_ADD, LOAD CHOICE
+        SUBT ONE
+        SKIPCOND 400
+        JUMP CHK_SUB
+        JUMP OP_ADD
+
+/ -------- DISPATCH: SUB --------
+CHK_SUB, LOAD CHOICE
+        SUBT TWO
+        SKIPCOND 400
+        JUMP CHK_MUL
+        JUMP OP_SUB
+
+/ -------- DISPATCH: MUL --------
+CHK_MUL, LOAD CHOICE
+        SUBT THREE
+        SKIPCOND 400
+        JUMP CHK_DIV
+        JUMP OP_MUL
+
+/ -------- DISPATCH: DIV --------
+CHK_DIV, LOAD CHOICE
+        SUBT FOUR
+        SKIPCOND 400
+        JUMP CHK_ABS
+        JUMP OP_DIV
+
+/ -------- DISPATCH: ABS --------
+CHK_ABS, LOAD CHOICE
+        SUBT FIVE
+        SKIPCOND 400
+        JUMP CHK_POW
+        JUMP OP_ABS
+
+/ -------- DISPATCH: POW --------
+CHK_POW, LOAD CHOICE
+        SUBT SIX
+        SKIPCOND 400
+        JUMP CHK_SQRT
+        JUMP OP_POW
+
+/ -------- DISPATCH: SQRT --------
+CHK_SQRT, LOAD CHOICE
+        SUBT SEVEN
+        SKIPCOND 400
+        JUMP START             / unknown choice -> back to menu
+        JUMP OP_SQRT
+
+/ ============================================================
+/ ADD: result = x + y
+/ ============================================================
+OP_ADD, INPUT
+        STORE X
+        INPUT
+        STORE Y
+        LOAD X
+        ADD Y
+        OUTPUT
+        JUMP START
+
+/ ============================================================
+/ SUB: result = x - y
+/ ============================================================
+OP_SUB, INPUT
+        STORE X
+        INPUT
+        STORE Y
+        LOAD X
+        SUBT Y
+        OUTPUT
+        JUMP START
+
+/ ============================================================
+/ MUL: repeated addition. result = 0; while y>0: result+=x, y--
+/ ============================================================
+OP_MUL, INPUT
+        STORE X
+        INPUT
+        STORE Y
+        CLEAR
+        STORE RESULT
+MUL_LP, LOAD Y
+        SKIPCOND 800           / continue while y > 0
+        JUMP MUL_DN
+        LOAD RESULT
+        ADD X
+        STORE RESULT
+        LOAD Y
+        SUBT ONE
+        STORE Y
+        JUMP MUL_LP
+MUL_DN, LOAD RESULT
+        OUTPUT
+        JUMP START
+
+/ ============================================================
+/ DIV: repeated subtraction. quotient = count of y's that fit.
+/ ============================================================
+OP_DIV, INPUT
+        STORE X
+        INPUT
+        STORE Y
+        CLEAR
+        STORE RESULT
+DIV_LP, LOAD X
+        SUBT Y
+        SKIPCOND 000           / x - y < 0  -> done
+        JUMP DIV_GO
+        JUMP DIV_DN
+DIV_GO, STORE X                / x = x - y
+        LOAD RESULT
+        ADD ONE
+        STORE RESULT
+        JUMP DIV_LP
+DIV_DN, LOAD RESULT
+        OUTPUT
+        JUMP START
+
+/ ============================================================
+/ ABS: if x < 0 then x = 0 - x
+/ ============================================================
+OP_ABS, INPUT
+        STORE X
+        LOAD X
+        SKIPCOND 000           / skip negate if x >= 0
+        JUMP ABS_OUT
+        CLEAR
+        SUBT X
+        STORE X
+ABS_OUT, LOAD X
+        OUTPUT
+        JUMP START
+
+/ ============================================================
+/ POW: result = x^y by nested loops (x and y assumed >= 0).
+/ outer loop runs y times; inner loop multiplies result by x.
+/ ============================================================
+OP_POW, INPUT
+        STORE X
+        INPUT
+        STORE Y
+        LOAD ONE
+        STORE RESULT
+POW_LP, LOAD Y
+        SKIPCOND 800
+        JUMP POW_DN
+        LOAD RESULT            / TEMP = current result
+        STORE TEMP
+        CLEAR
+        STORE RESULT           / RESULT = 0, will accumulate TEMP*X
+        LOAD X
+        STORE INNER            / INNER counts down from x
+PIN_LP, LOAD INNER
+        SKIPCOND 800
+        JUMP PIN_DN
+        LOAD RESULT
+        ADD TEMP
+        STORE RESULT
+        LOAD INNER
+        SUBT ONE
+        STORE INNER
+        JUMP PIN_LP
+PIN_DN, LOAD Y
+        SUBT ONE
+        STORE Y
+        JUMP POW_LP
+POW_DN, LOAD RESULT
+        OUTPUT
+        JUMP START
+
+/ ============================================================
+/ SQRT: floor(sqrt(x)) for x >= 0.
+/ Increment RESULT while (RESULT+1)^2 <= x. Square is computed
+/ by an inner repeated-addition loop (TEMP2 = TEMP * TEMP).
+/ ============================================================
+OP_SQRT, INPUT
+        STORE X
+        CLEAR
+        STORE RESULT
+SQR_LP, LOAD RESULT
+        ADD ONE
+        STORE TEMP             / TEMP = candidate = RESULT + 1
+        LOAD TEMP
+        STORE INNER            / INNER counts down from TEMP
+        CLEAR
+        STORE TEMP2            / TEMP2 = TEMP * TEMP accumulator
+SIN_LP, LOAD INNER
+        SKIPCOND 800
+        JUMP SIN_DN
+        LOAD TEMP2
+        ADD TEMP
+        STORE TEMP2
+        LOAD INNER
+        SUBT ONE
+        STORE INNER
+        JUMP SIN_LP
+SIN_DN, LOAD TEMP2
+        SUBT X
+        SKIPCOND 800           / if (TEMP^2 - X) > 0: overshoot, stop
+        JUMP SQR_NX
+        JUMP SQR_DN
+SQR_NX, LOAD RESULT
+        ADD ONE
+        STORE RESULT
+        JUMP SQR_LP
+SQR_DN, LOAD RESULT
+        OUTPUT
+        JUMP START
+
+/ -------- EXIT --------
+DONE,   HALT
+
+/ ============================================================
+/ DATA SECTION
+/ ============================================================
+X,      DEC 0
+Y,      DEC 0
+RESULT, DEC 0
+CHOICE, DEC 0
+TEMP,   DEC 0
+TEMP2,  DEC 0
+INNER,  DEC 0
+
+ONE,    DEC 1
+TWO,    DEC 2
+THREE,  DEC 3
+FOUR,   DEC 4
+FIVE,   DEC 5
+SIX,    DEC 6
+SEVEN,  DEC 7
